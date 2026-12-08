@@ -485,3 +485,35 @@ end
     const DT_AUXILIARY   = 0x7ffffffd
     const DT_FILTER       = 0x7fffffff
 end
+
+# Flags in the value of a `DT_FLAGS_1` dynamic entry
+@constants DF_1_FLAGS "DF_1_" begin
+    const DF_1_NOW        = 0x00000001  # Bind all symbols at load time
+    const DF_1_GLOBAL     = 0x00000002  # Make symbols available to later loads
+    const DF_1_GROUP      = 0x00000004
+    const DF_1_NODELETE   = 0x00000008  # Never unload
+    const DF_1_LOADFLTR   = 0x00000010  # Load filtees immediately
+    const DF_1_INITFIRST  = 0x00000020  # Run initializers first
+    const DF_1_NOOPEN     = 0x00000040  # Cannot be `dlopen()`'ed
+    const DF_1_ORIGIN     = 0x00000080  # Uses `$ORIGIN`
+    const DF_1_DIRECT     = 0x00000100  # Direct binding enabled
+    const DF_1_TRANS      = 0x00000200
+    const DF_1_INTERPOSE  = 0x00000400  # Interposes other objects
+    const DF_1_NODEFLIB   = 0x00000800  # Ignore default library search paths
+    const DF_1_NODUMP     = 0x00001000  # Cannot be `dldump()`'ed
+    const DF_1_CONFALT    = 0x00002000  # Configuration alternative
+    const DF_1_ENDFILTEE  = 0x00004000  # Filtee terminates the filter search
+    const DF_1_DISPRELDNE = 0x00008000  # Displacement relocations done
+    const DF_1_DISPRELPND = 0x00010000  # Displacement relocations pending
+    const DF_1_NODIRECT   = 0x00020000  # Has non-direct bindings
+    const DF_1_IGNMULDEF  = 0x00040000
+    const DF_1_NOKSYMS    = 0x00080000
+    const DF_1_NOHDR      = 0x00100000
+    const DF_1_EDITED     = 0x00200000  # Modified after link time
+    const DF_1_NORELOC    = 0x00400000
+    const DF_1_SYMINTPOSE = 0x00800000  # Has individual symbol interposers
+    const DF_1_GLOBAUDIT  = 0x01000000  # Global auditing required
+    const DF_1_SINGLETON  = 0x02000000  # Has singleton symbols
+    const DF_1_STUB       = 0x04000000
+    const DF_1_PIE        = 0x08000000  # Position-independent executable
+end
