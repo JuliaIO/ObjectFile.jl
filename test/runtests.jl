@@ -499,6 +499,47 @@ end
     end
 end
 
+# Position-independent executables are `ET_DYN`, like shared libraries, and are
+# told apart by `DF_1_PIE`; see `test/elfpie/build.sh`.
+@testset "ELF executable or library" begin
+    using ObjectFile.ELF
+
+    @testset "$(file)" for (file, exe, lib, pie) in (
+            # PIEs with `DF_1_PIE`
+            ("./elfpie/pie_x86_64",        true,  false, true),
+            ("./elfpie/pie_i686",          true,  false, true),
+            # A PIE without `DF_1_PIE` is taken for a library, even with `PT_INTERP`
+            ("./elfpie/pie_noflag_x86_64", false, true,  false),
+            # Non-PIE (`ET_EXEC`) executables
+            ("./linux64/fooifier",         true,  false, false),
+            ("./linux32/fooifier",         true,  false, false),
+            # Shared libraries
+            ("./linux64/libfoo.so",        false, true,  false),
+            ("./linux32/libfoo.so",        false, true,  false),
+            ("./linux64/libstdc++.so.6",   false, true,  false),
+            # Split debuginfo has no `.dynamic` contents to read
+            ("./splitdebug/libfoo.so.debug", false, true, false),
+            # Relocatable object, no `.dynamic` section
+            ("./elfobj/foo.o",             false, false, false),
+        )
+        readmeta(file) do ohs
+            oh = only(ohs)
+            @test oh isa ELFHandle
+            @test isexecutable(oh) == exe
+            @test islibrary(oh) == lib
+            @test ELF.ispie(oh) == pie
+            @test isrelocatable(oh) == (file == "./elfobj/foo.o")
+        end
+    end
+
+    readmeta("./elfpie/pie_x86_64") do ohs
+        oh = only(ohs)
+        flags = only(ELF.ELFDynEntries(oh, [ELF.DT_FLAGS_1]))
+        @test deref(flags).d_val & ELF.DF_1_PIE != 0
+        @test ELF.DF_1_FLAGS[ELF.DF_1_PIE] == "PIE"
+    end
+end
+
 # Ensure that these tricksy win32 files work
 @testset "git win32 problems" begin
     # Test that 6a66694a8dd5ca85bd96fe6236f21d5b183e7de6 fix worked

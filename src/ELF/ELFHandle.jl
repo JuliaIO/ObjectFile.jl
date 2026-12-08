@@ -85,12 +85,26 @@ end
 endianness(oh::ELFHandle) = elf_internal_endianness(oh.ei)
 is64bit(oh::ELFHandle) = elf_internal_is64bit(oh.ei)
 isrelocatable(oh::ELFHandle) = header(oh).e_type == ET_REL
-isexecutable(oh::ELFHandle) = header(oh).e_type == ET_EXEC
-islibrary(oh::ELFHandle) = header(oh).e_type == ET_DYN
+isexecutable(oh::ELFHandle) = header(oh).e_type == ET_EXEC || ispie(oh)
+islibrary(oh::ELFHandle) = header(oh).e_type == ET_DYN && !ispie(oh)
 isdynamic(oh::ELFHandle) = !isempty(findall(Sections(oh), ".dynamic"))
 mangle_section_name(oh::ELFHandle, name::AbstractString) = string(".", name)
 mangle_symbol_name(oh::ELFHandle, name::AbstractString) = name
 format_string(::Type{H}) where {H <: ELFHandle} = "ELF"
+
+"""
+    ispie(oh::ELFHandle)
+
+Returns `true` if `oh` is a position-independent executable, i.e. `ET_DYN` with
+`DF_1_PIE` set.  PIEs linked without that flag (e.g. by LLD before version 11)
+are not detected.
+"""
+function ispie(oh::ELFHandle)
+    header(oh).e_type == ET_DYN || return false
+    return any(ELFDynEntries(oh, [DT_FLAGS_1])) do d
+        (deref(d).d_val & DF_1_PIE) != 0
+    end
+end
 
 # Section information
 section_header_offset(oh::ELFHandle) = header(oh).e_shoff
