@@ -647,6 +647,55 @@ end
         ah = readmeta(open("./archives/libfoo.dll.a", "r"), ArchiveHandle)
         @test archive_kind(ah) == :gnu
         @test all(m.name == "foo.dll" for m in ah)
+
+        # Each exported function is a short import object; the other members are the
+        # object files that describe the DLL itself
+        imports = COFFImportObject[]
+        for member in ah
+            try
+                push!(imports, readmeta(ah, member, COFFImportObject))
+            catch e
+                isa(e, MagicMismatch) || rethrow()
+                @test only(readmeta(ah, member)) isa COFFHandle
+            end
+        end
+        @test sort([obj.symbol for obj in imports]) == ["bar", "foo"]
+        for obj in imports
+            @test obj.dll == "foo.dll"
+            @test header(obj).Machine == ObjectFile.COFF.IMAGE_FILE_MACHINE_AMD64
+            @test import_type(obj) == ObjectFile.COFF.IMPORT_OBJECT_CODE
+            @test import_name_type(obj) == ObjectFile.COFF.IMPORT_OBJECT_NAME
+            @test repr(obj) == "COFF import object (CODE): $(obj.symbol) from foo.dll"
+        end
+    end
+
+    @testset "import objects" begin
+        # Build a short import object out of its header fields and names
+        function import_object(names...; sig2 = 0xffff, version = 0, flags = 0)
+            data = join(string.(names, "\0"))
+            io = IOBuffer()
+            write(io, UInt16(0), UInt16(sig2), UInt16(version), UInt16(0x8664),
+                      UInt32(0), UInt32(sizeof(data)), UInt16(7), UInt16(flags), data)
+            return readmeta(seekstart(io), COFFImportObject)
+        end
+
+        # The type is in the low 2 bits of the flags, then the name type
+        obj = import_object("baz", "foo.dll"; flags = 0x1 | (0x0 << 2))
+        @test (obj.symbol, obj.dll) == ("baz", "foo.dll")
+        @test import_type(obj) == ObjectFile.COFF.IMPORT_OBJECT_DATA
+        @test import_name_type(obj) == ObjectFile.COFF.IMPORT_OBJECT_ORDINAL
+        @test header(obj).OrdinalOrHint == 7
+        # (with `IMPORT_OBJECT_NAME_EXPORTAS`, a third name follows the DLL's)
+        obj = import_object("baz", "foo.dll", "qux"; flags = 0x4 << 2)
+        @test (obj.symbol, obj.dll) == ("baz", "foo.dll")
+        @test import_name_type(obj) == ObjectFile.COFF.IMPORT_OBJECT_NAME_EXPORTAS
+
+        # Objects with the same signature but a later version (`/bigobj` and LTCG
+        # objects) are not import objects, nor is anything else
+        @test_throws MagicMismatch import_object("baz", "foo.dll"; version = 2)
+        @test_throws MagicMismatch import_object("baz", "foo.dll"; sig2 = 0)
+        @test_throws MagicMismatch readmeta(open("./win64/libfoo.dll", "r"), COFFImportObject)
+        @test_throws ArgumentError import_object("baz")
     end
 
     @testset "kinds and names" begin
