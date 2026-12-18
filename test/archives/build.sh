@@ -45,3 +45,14 @@ mv "${tmp}/foo.lib" foo.lib
 printf 'LIBRARY foo.dll\nEXPORTS\nfoo\nbar\n' > "${tmp}/foo.def"
 rm -f libfoo.dll.a
 llvm-dlltool -m i386:x86-64 -d "${tmp}/foo.def" -l libfoo.dll.a
+
+# Archives of LLVM bitcode (`-flto`): raw for ELF targets, wrapped for Darwin
+for target in x86_64-linux-gnu x86_64-apple-macos; do
+    for src in foo bar_with_a_long_name; do
+        clang --target="${target}" -O2 -flto -c -o "${tmp}/${src}.o" "${tmp}/${src}.c"
+    done
+    case "${target}" in
+        *linux*) archive gnu libfoo_bitcode.a ;;
+        *apple*) archive darwin libfoo_bitcode_darwin.a ;;
+    esac
+done

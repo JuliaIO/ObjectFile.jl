@@ -9,6 +9,9 @@ include("string_utils.jl")
 # Include our Abstract definitions
 include("Abstract/Abstract.jl")
 
+# LLVM bitcode, which is not an object file, but often stands in for one
+include("Bitcode.jl")
+
 # Include ELF format
 include("ELF/ELF.jl")
 @reexport using .ELF

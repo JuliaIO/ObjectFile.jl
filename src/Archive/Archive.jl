@@ -1,7 +1,7 @@
 module Archive
 
 using ObjectFile, StructIO
-import ObjectFile: readmeta, path
+import ObjectFile: readmeta, path, isbitcode
 import Base: show, read, getindex, iterate, length, keys, firstindex, lastindex, eltype
 
 export ArchiveHandle, ArchiveMember, ArchiveMemberHeader, archive_kind, isthin
@@ -356,6 +356,17 @@ Read `member` of the archive `ah` as a `T`, as `readmeta(io, T)` would (e.g. a
 function readmeta(ah::ArchiveHandle, member::ArchiveMember, ::Type{T}) where {T}
     seek_member(ah, member)
     return readmeta(ah.io, T)
+end
+
+"""
+    isbitcode(ah::ArchiveHandle, member::ArchiveMember)
+
+Returns `true` if `member` of the archive `ah` is LLVM bitcode, rather
+than an object file.
+"""
+function isbitcode(ah::ArchiveHandle, member::ArchiveMember)
+    seek_member(ah, member)
+    return isbitcode(ah.io)
 end
 
 function show(io::IO, ah::ArchiveHandle)
