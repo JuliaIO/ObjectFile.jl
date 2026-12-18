@@ -347,6 +347,17 @@ function readmeta(ah::ArchiveHandle, member::ArchiveMember)
     return readmeta(ah.io)
 end
 
+"""
+    readmeta(ah::ArchiveHandle, member::ArchiveMember, ::Type{T})
+
+Read `member` of the archive `ah` as a `T`, as `readmeta(io, T)` would (e.g. a
+`COFFImportObject`, which import libraries hold).
+"""
+function readmeta(ah::ArchiveHandle, member::ArchiveMember, ::Type{T}) where {T}
+    seek_member(ah, member)
+    return readmeta(ah.io, T)
+end
+
 function show(io::IO, ah::ArchiveHandle)
     print(io, "Archive Handle ($(archive_kind(ah)), $(length(ah)) members$(isthin(ah) ? ", thin" : ""))")
 end

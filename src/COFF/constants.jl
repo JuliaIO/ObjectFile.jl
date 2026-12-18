@@ -458,3 +458,19 @@ const IMAGE_REL_BASED_ARM_MOV32A        = 5  # For ARM machine types, the base r
 const IMAGE_REL_BASED_ARM_MOV32T        = 7  # The base relocation applies the difference to the 32-bit value encoded in the immediate fields of a contiguous MOVW+MOVT pair in Thumb mode at offset.
 const IMAGE_REL_BASED_MIPS_JMPADDR16    = 9  # The base relocation applies to a MIPS16 jump instruction.
 const IMAGE_REL_BASED_DIR64             = 10 #The base relocation applies the difference to the 64-bit field at offset.
+
+# The kinds of symbol a short import object imports, from `IMPORT_OBJECT_TYPE` in `winnt.h`
+@constants IMPORT_OBJECT_TYPE "IMPORT_OBJECT_" begin
+    const IMPORT_OBJECT_CODE  = 0 # A function
+    const IMPORT_OBJECT_DATA  = 1 # A variable
+    const IMPORT_OBJECT_CONST = 2 # A constant
+end
+
+# How a short import object's symbol is looked up in the DLL, from `IMPORT_OBJECT_NAME_TYPE`
+@constants IMPORT_OBJECT_NAME_TYPE "IMPORT_OBJECT_" begin
+    const IMPORT_OBJECT_ORDINAL         = 0 # By ordinal
+    const IMPORT_OBJECT_NAME            = 1 # By the symbol's name
+    const IMPORT_OBJECT_NAME_NO_PREFIX  = 2 # By the symbol's name, without its `?`, `@` or `_` prefix
+    const IMPORT_OBJECT_NAME_UNDECORATE = 3 # By the symbol's name, without its prefix or `@` suffix
+    const IMPORT_OBJECT_NAME_EXPORTAS   = 4 # By the name that follows the DLL's name
+end

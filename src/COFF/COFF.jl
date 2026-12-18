@@ -29,5 +29,6 @@ include("COFFSection.jl")
 include("COFFStrTab.jl")
 include("COFFSymbol.jl")
 include("COFFDynamicLink.jl")
+include("COFFImportObject.jl")
 
 end # module COFF
