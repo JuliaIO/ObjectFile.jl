@@ -698,6 +698,32 @@ end
         @test_throws ArgumentError import_object("baz")
     end
 
+    @testset "bitcode" begin
+        # Archives built for link-time optimization hold LLVM bitcode, not object files
+        for (file, kind) in (("libfoo_bitcode.a", :gnu), ("libfoo_bitcode_darwin.a", :bsd))
+            ah = readmeta(open(joinpath("./archives", file), "r"), ArchiveHandle)
+            @test archive_kind(ah) == kind
+            @test [m.name for m in ah] == member_names
+            for member in ah
+                @test isbitcode(ah, member)
+                @test isbitcode(IOBuffer(read(ah, member)))
+                @test_throws MagicMismatch readmeta(ah, member)
+            end
+        end
+
+        # Object files are not
+        ah = readmeta(open("./archives/libfoo_gnu.a", "r"), ArchiveHandle)
+        @test !any(member -> isbitcode(ah, member), ah)
+        @test !isbitcode("./linux64/libfoo.so")
+        @test !isbitcode(IOBuffer(b"BC"))
+
+        # The stream is left where it was
+        io = IOBuffer(b"..BC\xc0\xde")
+        skip(io, 2)
+        @test isbitcode(io)
+        @test position(io) == 2
+    end
+
     @testset "kinds and names" begin
         # Build an archive out of `name => data` members
         function ar(members...; magic = "!<arch>\n")
