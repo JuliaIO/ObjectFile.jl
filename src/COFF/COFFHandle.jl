@@ -1,4 +1,4 @@
-export COFFHandle
+export COFFHandle, data_directory
 
 """
     COFFHandle
@@ -124,7 +124,10 @@ is64bit(oh::COFFHandle) = coff_header_is64bit(header(oh))
 isrelocatable(oh::COFFHandle) = isrelocatable(header(oh))
 isexecutable(oh::COFFHandle) = isexecutable(header(oh))
 islibrary(oh::COFFHandle) = islibrary(header(oh))
-isdynamic(oh::COFFHandle) = !isempty(findall(Sections(oh), [".idata"]))
+function isdynamic(oh::COFFHandle)
+    return data_directory(oh, :ImportTable) !== nothing ||
+           data_directory(oh, :DelayImportDescriptor) !== nothing
+end
 mangle_section_name(oh::COFFHandle, name::AbstractString) = string(".", name)
 function mangle_symbol_name(oh::COFFHandle, name::AbstractString)
     # sob; only 32-bit x86 prefixes C symbols with an underscore
@@ -135,6 +138,29 @@ function mangle_symbol_name(oh::COFFHandle, name::AbstractString)
     end
 end
 format_string(::Type{H}) where {H <: COFFHandle} = "COFF"
+
+"""
+    data_directory(oh::COFFHandle, name::Symbol)
+
+Return the data directory `name` (a field of `COFFDataDirectories`, e.g.
+`:ExportTable`) of the image `oh`, as a `COFFImageDataDirectory`, or `nothing`
+if `oh` has none (object files have no data directories at all).
+"""
+function data_directory(oh::COFFHandle, name::Symbol)
+    if oh.opt_header === nothing
+        return nothing
+    end
+    # Images may list fewer than all of the data directories
+    idx = findfirst(==(name), fieldnames(COFFDataDirectories))
+    if idx === nothing
+        throw(ArgumentError("$(name) is not a COFF data directory"))
+    end
+    if idx > oh.opt_header.windows.NumberOfRvaAndSizes
+        return nothing
+    end
+    dir = getfield(oh.opt_header.directories, name)
+    return dir.VirtualAddress == 0 ? nothing : dir
+end
 
 ## Section information
 function section_header_offset(oh::COFFHandle)
