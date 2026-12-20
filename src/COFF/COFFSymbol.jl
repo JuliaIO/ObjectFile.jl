@@ -138,6 +138,14 @@ function symbol_name(sym::COFFSymbolRef)
     return unsafe_string(name)
 end
 
+# The symbol that the weak external `sym` falls back to, from its auxiliary record
+function weak_default(sym::COFFSymbolRef)
+    oh = handle(sym)
+    # (`symbol_number()` is 1-based, so this is the record that follows `sym`)
+    seek(oh, symtab_entry_offset(oh) + symtab_entry_size(oh)*symbol_number(sym))
+    return symbol_by_number(Symbols(sym), read(oh, UInt32) + 1)
+end
+
 function symbol_offset(sym::COFFSymbolRef)
     # Return the offset into the file that this symbol refers to
     return symbol_value(sym) + section_offset(symbol_section(sym))
