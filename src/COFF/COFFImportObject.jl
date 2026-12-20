@@ -147,6 +147,17 @@ function isimportobject(io::IO)
     end
 end
 
+"""
+    isimportobject(ah::ArchiveHandle, member::ArchiveMember)
+
+Returns `true` if `member` of the archive `ah` is a short import object (see
+`COFFImportObject`), as import libraries hold in place of object files.
+"""
+function isimportobject(ah::ArchiveHandle, member::ArchiveMember)
+    seek_member(ah, member)
+    return isimportobject(ah.io)
+end
+
 function show(io::IO, obj::COFFImportObject)
     print(io, "COFF import object ($(import_type_string(obj))): $(obj.symbol) from $(obj.dll)")
 end

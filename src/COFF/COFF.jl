@@ -19,6 +19,7 @@ import ObjectFile: DynamicLink, DynamicLinks, RPath, ObjectHandle, Section, Sect
                    segment_file_size, segment_memory_size, segment_address, strtab_lookup,
                    symbol_name, symbol_value, isundef, isglobal, islocal, isweak, symbol_number, symbol_by_number,
                    symbol_section, symbol_offset
+import ObjectFile.Archive: seek_member
 # Load in imported C #define constants
 include("constants.jl")
 
@@ -32,5 +33,6 @@ include("COFFSymbol.jl")
 include("COFFRelocation.jl")
 include("COFFDynamicLink.jl")
 include("COFFImportObject.jl")
+include("COFFImportLibrary.jl")
 
 end # module COFF

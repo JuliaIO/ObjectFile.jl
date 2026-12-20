@@ -1,7 +1,8 @@
 #!/bin/bash
 # Regenerates the static archive fixtures in this directory.  Requires `clang`,
-# `llvm-ar`, `llvm-lib` and `llvm-dlltool`.  The object file names are chosen to
-# exercise both short member names and those that need a long name table.
+# `llvm-ar`, `llvm-lib`, `llvm-dlltool` and MinGW `dlltool` for x86_64 and i686.
+# The object file names are chosen to exercise both short member names and those
+# that need a long name table.
 set -euo pipefail
 cd "$(dirname "$0")"
 tmp="$(mktemp -d)"
@@ -45,6 +46,36 @@ mv "${tmp}/foo.lib" foo.lib
 printf 'LIBRARY foo.dll\nEXPORTS\nfoo\nbar\n' > "${tmp}/foo.def"
 rm -f libfoo.dll.a
 llvm-dlltool -m i386:x86-64 -d "${tmp}/foo.def" -l libfoo.dll.a
+
+# Import libraries of a function, a variable, a function by ordinal only, and a
+# `__stdcall` function on i686 (where `-k` imports `qux@8` by the name `qux`).
+# LLVM uses short import objects, while GNU `dlltool` uses regular objects.
+for arch in x86_64 i686 aarch64; do
+    qux=qux
+    kill_at=()
+    if [[ "${arch}" == i686 ]]; then
+        qux="qux@8"
+        kill_at=(-k)
+    fi
+    printf 'LIBRARY foo.dll\nEXPORTS\nfoo\nbar DATA\nbaz @7 NONAME\n%s\n' "${qux}" > "${tmp}/foo.def"
+    machine="$(case "${arch}" in x86_64) echo i386:x86-64;; i686) echo i386;; aarch64) echo arm64;; esac)"
+    llvm-dlltool -m "${machine}" "${kill_at[@]}" -d "${tmp}/foo.def" -l "libfoo_llvm_${arch}.dll.a"
+    if [[ "${arch}" != aarch64 ]]; then
+        # (`dlltool` names members and symbols after its output)
+        (cd "${tmp}" && "${arch}-w64-mingw32-dlltool" "${kill_at[@]}" -d foo.def -l libfoo_gnu.dll.a)
+        mv "${tmp}/libfoo_gnu.dll.a" "libfoo_gnu_${arch}.dll.a"
+    fi
+done
+
+# Import libraries with an alias (`also_foo` imports `foo`), and for delay-loading
+for arch in x86_64 i686; do
+    machine="$(case "${arch}" in x86_64) echo i386:x86-64;; i686) echo i386;; esac)"
+    printf 'LIBRARY foo.dll\nEXPORTS\nfoo\nalso_foo == foo\n' > "${tmp}/foo.def"
+    llvm-dlltool -m "${machine}" -d "${tmp}/foo.def" -l "libfoo_alias_llvm_${arch}.dll.a"
+    printf 'LIBRARY foo.dll\nEXPORTS\nfoo\nbar DATA\nbaz @7 NONAME\n' > "${tmp}/foo.def"
+    (cd "${tmp}" && "${arch}-w64-mingw32-dlltool" -d foo.def --output-delaylib libfoo_delay.dll.a)
+    mv "${tmp}/libfoo_delay.dll.a" "libfoo_delay_gnu_${arch}.dll.a"
+done
 
 # Archives of LLVM bitcode (`-flto`): raw for ELF targets, wrapped for Darwin
 for target in x86_64-linux-gnu x86_64-apple-macos; do
