@@ -694,6 +694,8 @@ end
         obj = import_object("baz", "foo.dll"; flags = 0x1 | (0x0 << 2))
         @test (obj.symbol, obj.dll) == ("baz", "foo.dll")
         @test import_type(obj) == ObjectFile.COFF.IMPORT_OBJECT_DATA
+        @test import_type_string(obj) == "DATA"
+        @test import_type_string(import_object("baz", "foo.dll"; flags = 0x3)) == "Unknown Import Type (0x3)"
         @test import_name_type(obj) == ObjectFile.COFF.IMPORT_OBJECT_ORDINAL
         @test header(obj).OrdinalOrHint == 7
         # (with `IMPORT_OBJECT_NAME_EXPORTAS`, a third name follows the DLL's)
@@ -707,6 +709,27 @@ end
         @test_throws MagicMismatch import_object("baz", "foo.dll"; sig2 = 0)
         @test_throws MagicMismatch readmeta(open("./win64/libfoo.dll", "r"), COFFImportObject)
         @test_throws ArgumentError import_object("baz")
+
+        # The name looked up in the DLL follows from the symbol, by name type
+        import_name_of(symbol, name_type, names...) =
+            import_name(import_object(symbol, "foo.dll", names...; flags = name_type << 2))
+        @test import_name_of("_foo", 0) === nothing
+        @test import_name_of("_foo", 1) == "_foo"
+        @test import_name_of("_foo", 2) == "foo"
+        @test import_name_of("?foo@@YAXXZ", 2) == "foo@@YAXXZ"
+        @test import_name_of("_qux@8", 3) == "qux"
+        @test import_name_of("_qux@8", 4, "quux") == "quux"
+        @test_throws ArgumentError import_name_of("_foo", 5)
+        # (`IMPORT_OBJECT_NAME_EXPORTAS` needs the third name)
+        @test_throws ArgumentError import_object("baz", "foo.dll"; flags = 0x4 << 2)
+
+        # Telling import objects apart leaves the stream where it was
+        io = IOBuffer(vcat(b"xx", [0x00, 0x00, 0xff, 0xff, 0x00, 0x00], zeros(UInt8, 14)))
+        seek(io, 2)
+        @test isimportobject(io)
+        @test position(io) == 2
+        @test !isimportobject(IOBuffer(b"\0\0"))
+        @test !isimportobject(open("./win64/libfoo.dll", "r"))
     end
 
     @testset "bitcode" begin
