@@ -145,7 +145,18 @@ function test_libfoo_and_fooifier(fooifier_path, libfoo_path)
                     naux = [ObjectFile.deref(sym).NumberOfAuxSymbols for sym in syms]
                     @test length(syms) + sum(naux) == header(oh).NumberOfSymbols
                     @test ObjectFile.symbol_number(syms[end]) + naux[end] == header(oh).NumberOfSymbols
+                    # ... and are not symbols themselves
+                    aux_idx = findfirst(>(0), naux)
+                    if aux_idx !== nothing
+                        @test_throws ArgumentError symbol_by_number(Symbols(oh), symbol_number(syms[aux_idx]) + 1)
+                    end
                 end
+            end
+
+            # Each symbol is found again by its number
+            for syms in (Symbols(oh_exe), Symbols(oh_lib))
+                @test all(symbol_number(symbol_by_number(syms, symbol_number(sym))) == symbol_number(sym) &&
+                          symbol_name(symbol_by_number(syms, symbol_number(sym))) == symbol_name(sym) for sym in syms)
             end
 
             # Global detection doesn't seem to be working on OSX...
@@ -811,6 +822,60 @@ end
         foo_sym = only(sym for sym in Symbols(oh) if symbol_name(sym) == mangle_symbol_name(oh, "foo"))
         @test isglobal(foo_sym)
         @test !isundef(foo_sym)
+        # `foo()` calls nothing
+        @test all(isempty(COFFRelocations(s)) for s in Sections(oh) if section_name(s) == ".text")
+    end
+
+    @testset "relocations $(arch)" for (arch, call_type) in (
+            ("x86_64", "REL32"),
+            ("i686", "REL32"),
+            ("aarch64", "BRANCH26"),
+            ("thumbv7", "BRANCH24T"),
+        )
+        # `bar()` calls `foo()`, which it does not define
+        oh = only(readmeta(open("./coff/bar_$(arch).obj", "r")))
+        syms = Symbols(oh)
+        text = only(s for s in Sections(oh) if section_name(s) == ".text")
+        call = only(COFFRelocations(text))
+        @test relocation_type_string(call) == call_type
+        foo_sym = relocation_symbol(call, syms)
+        @test symbol_name(foo_sym) == mangle_symbol_name(oh, "foo")
+        @test isundef(foo_sym)
+        @test symbol_number(relocation_symbol(call)) == symbol_number(foo_sym)
+        @test deref(symbol_by_number(syms, symbol_number(foo_sym))) == deref(foo_sym)
+        @test 0 < relocation_offset(call) - section_offset(text) < section_size(text)
+        @test section_number(Section(call)) == section_number(text)
+        @test startswith(sprint(show, call), "COFF Relocation ($(call_type)) at 0x")
+        @test_throws BoundsError symbol_by_number(syms, 0)
+        @test_throws BoundsError symbol_by_number(syms, header(oh).NumberOfSymbols + 1)
+    end
+
+    @testset "relocation count overflow" begin
+        # A section header counts up to 65535 relocations.  With more, the first one
+        # holds the count (including itself) instead.
+        function relocations(n; characteristics)
+            io = IOBuffer()
+            # The header of an object with one section and no symbols
+            write(io, UInt16(0x8664), UInt16(1), zeros(UInt8, 16))
+            write(io, ".text\0\0\0", zeros(UInt8, 16), UInt32(60), UInt32(0),
+                      UInt16(min(n, 0xffff)), UInt16(0), UInt32(characteristics))
+            if characteristics != 0
+                write(io, UInt32(n + 1), UInt32(0), UInt16(0))
+            end
+            for idx in 1:n
+                write(io, UInt32(idx), UInt32(0), ObjectFile.COFF.IMAGE_REL_AMD64_ADDR32NB % UInt16)
+            end
+            oh = only(readmeta(seekstart(io), COFFHandle))
+            return COFFRelocations(only(Sections(oh)))
+        end
+        overflow = ObjectFile.COFF.IMAGE_SCN_LNK_NRELOC_OVFL
+        for (n, characteristics) in ((0xffff, 0), (0xffff, overflow), (70000, overflow))
+            relocs = relocations(n; characteristics)
+            @test length(relocs) == n
+            @test relocation_offset(first(relocs)) == 1
+            @test relocation_offset(last(relocs)) == n
+            @test all(r -> relocation_type_string(r) == "ADDR32NB", relocs)
+        end
     end
 
     @testset "not an object" begin

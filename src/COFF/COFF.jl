@@ -17,7 +17,8 @@ import ObjectFile: DynamicLink, DynamicLinks, RPath, ObjectHandle, Section, Sect
                    findfirst, deref, section_name, section_size,
                    section_offset, section_address, section_number, segment_name, segment_offset,
                    segment_file_size, segment_memory_size, segment_address, strtab_lookup,
-                   symbol_name, symbol_value, isundef, isglobal, islocal, isweak, symbol_number, symbol_section, symbol_offset
+                   symbol_name, symbol_value, isundef, isglobal, islocal, isweak, symbol_number, symbol_by_number,
+                   symbol_section, symbol_offset
 # Load in imported C #define constants
 include("constants.jl")
 
@@ -28,6 +29,7 @@ include("COFFHandle.jl")
 include("COFFSection.jl")
 include("COFFStrTab.jl")
 include("COFFSymbol.jl")
+include("COFFRelocation.jl")
 include("COFFDynamicLink.jl")
 include("COFFImportObject.jl")
 

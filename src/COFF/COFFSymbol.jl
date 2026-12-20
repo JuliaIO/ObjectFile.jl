@@ -48,6 +48,18 @@ end
 handle(syms::COFFSymbols) = syms.handle
 lastindex(syms::COFFSymbols) = length(syms.symbol_indices)
 
+# Symbol numbers count auxiliary records, which indexing skips
+function symbol_by_number(syms::COFFSymbols, number::Integer)
+    idx = searchsortedfirst(syms.symbol_indices, number)
+    if idx > length(syms.symbol_indices) || syms.symbol_indices[idx] != number
+        if 0 < number <= num_symbols(header(handle(syms)))
+            throw(ArgumentError("Symbol table entry $(number) is an auxiliary record, not a symbol"))
+        end
+        throw(BoundsError(syms, number))
+    end
+    return syms[idx]
+end
+
 # Index into the symbols, skipping over auxiliary records.  The resulting
 # `symbol_number()` is the symbol's index within the symbol table.
 function getindex(syms::COFFSymbols, idx)
