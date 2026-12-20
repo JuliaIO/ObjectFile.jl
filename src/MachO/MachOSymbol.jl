@@ -114,6 +114,7 @@ end
 deref(sym::MachOSymbolRef) = sym.entry
 Symbols(sym::MachOSymbolRef) = sym.syms
 symbol_number(sym::MachOSymbolRef) = sym.idx
+symbol_by_number(syms::MachOSymbols, number::Integer) = syms[number]
 
 function symbol_section(sym::MachOSymbolRef)
     # MachO uses 0 to indicate no section, so we use NO_SECT

@@ -14,7 +14,7 @@ export SymtabEntry,
 
 # Export SymbolRef API
 export SymbolRef,
-       symbol_number
+       symbol_number, symbol_by_number
 
 # Import Base methods for extension
 import Base: length, iterate, lastindex, findall, findfirst
@@ -42,6 +42,7 @@ in emphasis:
 ### Search
   - findall()
   - findfirst()
+  - *symbol_by_number()*
 
 ### Misc.
   - *handle()*
@@ -259,9 +260,18 @@ handle(sym::SymbolRef) = handle(Symbols(sym))
 """
     symbol_number(sym::SymbolRef)
 
-Return the number (index) of the given symbol.
+Return the index of `sym` within the symbol table.  For COFF this counts the
+auxiliary records between symbols, so it may differ from the index of `sym`
+within `Symbols()`.
 """
 @mustimplement symbol_number(sym::SymbolRef)
+
+"""
+    symbol_by_number(syms::Symbols, number)
+
+Return the symbol whose `symbol_number()` is `number`.
+"""
+@mustimplement symbol_by_number(syms::Symbols, number::Integer)
 
 """
     symbol_name(sym::SymbolRef)

@@ -6,9 +6,13 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp}"' EXIT
 
 echo 'int foo(int x) { return x + 1; }' > "${tmp}/foo.c"
+# (`bar()` calls `foo()`, which it does not define, so it needs a relocation)
+echo 'int foo(int x); int bar(int x) { return foo(x) * 2; }' > "${tmp}/bar.c"
 
 # (`-mno-incremental-linker-compatible` keeps timestamps out of COFF objects)
 for arch in x86_64 i686 aarch64 thumbv7; do
-    clang --target="${arch}-pc-windows-msvc" -O2 -mno-incremental-linker-compatible \
-          -c -o "foo_${arch}.obj" "${tmp}/foo.c"
+    for src in foo bar; do
+        clang --target="${arch}-pc-windows-msvc" -O2 -mno-incremental-linker-compatible \
+              -c -o "${src}_${arch}.obj" "${tmp}/${src}.c"
+    done
 done
