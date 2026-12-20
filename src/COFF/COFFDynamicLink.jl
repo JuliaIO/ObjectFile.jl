@@ -14,41 +14,35 @@ path(dl::COFFDynamicLink) = dl.path
     FirstThunk::UInt32
 end
 
+@io struct COFFDelayImportDescriptor
+    Attributes::UInt32
+    Name::UInt32
+    ModuleHandle::UInt32
+    DelayImportAddressTable::UInt32
+    DelayImportNameTable::UInt32
+    BoundDelayImportTable::UInt32
+    UnloadDelayImportTable::UInt32
+    TimeDateStamp::UInt32
+end
+
 struct COFFDynamicLinks{H <: COFFHandle} <: DynamicLinks{H}
     handle::H
     links::Vector
 end
 
-function import_name(oh::COFFHandle, idata::COFFSectionRef, iid)
-    seek(oh, iid.Name - section_address(idata) + section_offset(idata))
-    return strip(readuntil(oh, '\0'), '\0')
-end
-
-function find_section_for_rva(oh::H, rva) where {H <: COFFHandle}
-    for s in Sections(oh)
-        if section_address(s) <= rva && section_address(s) + section_size(s) > rva
-            return s
-        end
+# The names of the DLLs that are loaded along with the image `oh`
+function imported_dlls(oh::COFFHandle)
+    # Object files, and images that import nothing, have no import table
+    import_table = data_directory(oh, :ImportTable)
+    if import_table === nothing
+        return String[]
     end
-    error("Unable to find section for RVA $(repr(rva))")
-end
-
-function COFFDynamicLinks(oh::H) where {H <: COFFHandle}
-    if oh.opt_header === nothing
-        return COFFDynamicLinks(oh, COFFDynamicLink{H}[])
-    end
-
-    # Start by finding the virtual address of the import table
-    import_table_rva = oh.opt_header.directories.ImportTable.VirtualAddress
-
-    # Next figure out which section that belongs to:
-    s = find_section_for_rva(oh, import_table_rva)
 
     # We'll load in all the ImageImportDescriptors we can
     iids = COFFImageImportDescriptor[]
 
     # Read in ImageImportDescriptors until it's all NULL
-    seek(oh, (import_table_rva - section_address(s)) +  section_offset(s))
+    seek(oh, rva_offset(oh, import_table.VirtualAddress))
     while true
         iid = unpack(oh, COFFImageImportDescriptor)
         if iid.Name == 0 && iid.FirstThunk == 0 && iid.Characteristics == 0 && iid.ForwarderChain == 0 && iid.TimeDateStamp == 0
@@ -59,8 +53,33 @@ function COFFDynamicLinks(oh::H) where {H <: COFFHandle}
     end
 
     # Now, jump around and get all the strings
-    links = [COFFDynamicLink{H}(import_name(oh, s, iid)) for iid in iids]
-    return COFFDynamicLinks(oh, links)
+    return [rva_string(oh, iid.Name) for iid in iids]
+end
+
+# The names of the DLLs that `oh` loads once it first calls into them (`/delayload`)
+function delay_imported_dlls(oh::COFFHandle)
+    delay_import_table = data_directory(oh, :DelayImportDescriptor)
+    if delay_import_table === nothing
+        return String[]
+    end
+
+    name_rvas = UInt32[]
+    seek(oh, rva_offset(oh, delay_import_table.VirtualAddress))
+    while true
+        did = unpack(oh, COFFDelayImportDescriptor)
+        if did.Name == 0
+            break
+        end
+        # Descriptors made by old linkers (before VC7) hold addresses, not RVAs
+        is_rva = (did.Attributes & 0x1) != 0
+        push!(name_rvas, is_rva ? did.Name : did.Name - oh.opt_header.windows.ImageBase)
+    end
+    return [rva_string(oh, rva) for rva in name_rvas]
+end
+
+function COFFDynamicLinks(oh::H) where {H <: COFFHandle}
+    dlls = vcat(imported_dlls(oh), delay_imported_dlls(oh))
+    return COFFDynamicLinks(oh, [COFFDynamicLink{H}(dll) for dll in dlls])
 end
 DynamicLinks(oh::COFFHandle) = COFFDynamicLinks(oh)
 
