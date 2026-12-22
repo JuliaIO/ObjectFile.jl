@@ -109,7 +109,7 @@ should call in order to manipulate object files.
 """
 function readmeta(io::IO, ::Type{T}) where {T<:ObjectHandle}
     # Implementing packages such as MachO.jl must explicitly override this
-    error("$T must implement readmeta")
+    error("$(nameof(T)) must implement readmeta")
 end
 
 """
@@ -134,7 +134,7 @@ function readmeta(io::IO)
 
     # If the file didn't match anything, error out
     msg = strip("""
-    Object file is not any of $(join(ObjTypes, ", "))!
+    Object file is not any of $(join(Symbol[nameof(T) for T in ObjTypes], ", "))!
     To force one object file format use readmeta(io, T).
     """)
     throw(MagicMismatch(replace(msg, "\n" => " ")))
