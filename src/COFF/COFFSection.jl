@@ -75,3 +75,27 @@ function section_name(s::COFFSectionRef)
     end
     return name
 end
+
+
+# Images address their contents by RVA (relative virtual address): the address
+# relative to the image's base once it is loaded
+function find_section_for_rva(oh::H, rva) where {H <: COFFHandle}
+    for s in Sections(oh)
+        if section_address(s) <= rva && section_address(s) + section_size(s) > rva
+            return s
+        end
+    end
+    error("Unable to find section for RVA $(repr(rva))")
+end
+
+# The offset within the file of the RVA `rva`
+function rva_offset(oh::COFFHandle, rva)
+    s = find_section_for_rva(oh, rva)
+    return rva - section_address(s) + section_offset(s)
+end
+
+# The NUL-terminated string at the RVA `rva`
+function rva_string(oh::COFFHandle, rva)
+    seek(oh, rva_offset(oh, rva))
+    return readuntil(oh, '\0')
+end
