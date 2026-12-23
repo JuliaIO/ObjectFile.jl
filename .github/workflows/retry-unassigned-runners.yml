@@ -1,0 +1,68 @@
+name: Retry unassigned runners
+
+# GitHub cancels a job if it can't find a runner for it within ~15 minutes, which
+# is common for macOS. There is no setting to wait longer, so re-run those jobs.
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+
+permissions:
+  actions: write # re-run jobs
+  checks: read # read job annotations
+
+jobs:
+  retry:
+    # At most 3 attempts in total (the original run + 2 retries)
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+      EVENT: ${{ github.event.workflow_run.event }}
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      HEAD_REPO_ID: ${{ github.event.workflow_run.head_repository.id }}
+    steps:
+      - name: Re-run jobs that never got a runner
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # Only retry if every unsuccessful job failed to get a runner
+          jobs=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion | IN("success", "skipped", "neutral") | not) | .id')
+          if [ -z "$jobs" ]; then
+            echo "No unsuccessful jobs found."
+            exit 0
+          fi
+          for job in $jobs; do
+            messages=$(gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message')
+            if [[ "$messages" != *"was not acquired by Runner"* ]]; then
+              echo "Job $job failed for another reason, not retrying."
+              exit 0
+            fi
+          done
+
+          echo "Waiting 10 minutes for runners to free up."
+          sleep 600
+
+          # Re-running an outdated run would cancel the newer one (see `concurrency` in ci.yml)
+          latest=$(gh api --method GET "repos/$REPO/actions/workflows/$WORKFLOW_ID/runs" \
+            -f branch="$HEAD_BRANCH" -f event="$EVENT" -f per_page=100 \
+            --jq "[.workflow_runs[] | select(.head_repository.id == $HEAD_REPO_ID) | .id] | max")
+          if [ "$latest" != "$RUN_ID" ]; then
+            echo "Superseded by run $latest, not retrying."
+            exit 0
+          fi
+          current=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq '"\(.status) \(.run_attempt)"')
+          if [ "$current" != "completed $ATTEMPT" ]; then
+            echo "Run was already re-run, not retrying."
+            exit 0
+          fi
+
+          gh api --method POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs"
+          echo "Started attempt $((ATTEMPT + 1))."
