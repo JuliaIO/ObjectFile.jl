@@ -150,6 +150,7 @@ Symbols(sym::ELFSymbolRef) = sym.syms
 
 @derefmethod isreserved(sym::ELFSymbolRef)
 symbol_number(sym::ELFSymbolRef) = sym.idx
+symbol_by_number(syms::ELFSymbols, number::Integer) = syms[number]
 function symbol_name(sym::ELFSymbolRef)
     # We look up the symbol name in the linked string table for this particular section
     strtab = StrTab(Symbols(sym))
