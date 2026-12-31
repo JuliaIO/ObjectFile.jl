@@ -72,3 +72,15 @@ END
              /include:"${helper}" /out:"delay_${arch}.dll" /implib:"${tmp}/delay.lib" \
              "${tmp}/delay.obj" "${tmp}/kernel32.lib"
 done
+
+# DLLs that import a function by name, and another by ordinal only
+for arch in x86_64 i686; do
+    machine="$(case "${arch}" in x86_64) echo i386:x86-64;; i686) echo i386;; esac)"
+    printf 'LIBRARY foo.dll\nEXPORTS\nfoo\nbaz @7 NONAME\n' > "${tmp}/foo.def"
+    llvm-dlltool -m "${machine}" -d "${tmp}/foo.def" -l "${tmp}/foo.lib"
+    echo 'int foo(void); int baz(void); int bar(void) { return foo() + baz(); }' |
+        clang --target="${arch}-pc-windows-msvc" -O2 -mno-incremental-linker-compatible \
+              -c -x c -o "${tmp}/ordinal.obj" -
+    lld-link /dll /noentry /nodefaultlib /brepro /export:bar /out:"ordinal_${arch}.dll" \
+             /implib:"${tmp}/ordinal.lib" "${tmp}/ordinal.obj" "${tmp}/foo.lib"
+done
