@@ -555,6 +555,13 @@ end
     @test rpaths_of("./elfrpath/rpath.so") == ["\$ORIGIN/c"]
     # `DT_RPATH` is only used when there is no `DT_RUNPATH`
     @test rpaths_of("./elfrpath/both.so") == ["\$ORIGIN/a"]
+
+    rpath = RPath(only(readmeta(open("./elfrpath/runpath.so", "r"))))
+    canonical = canonical_rpaths(rpath)
+    @test first(canonical) == abspath("./elfrpath/a")
+    # This does not modify the RPath itself
+    @test rpaths(rpath) == ["\$ORIGIN/a", "\${ORIGIN}/b"]
+    @test canonical_rpaths(rpath) == canonical
 end
 
 # Position-independent executables are `ET_DYN`, like shared libraries, and are

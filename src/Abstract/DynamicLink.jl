@@ -123,7 +123,8 @@ Return a canonicalized list of paths that will be searched.
 """
 function canonical_rpaths(rpath::RPath)
     origin = dirname(path(handle(rpath)))
-    paths = rpaths(rpath)
+    # Copy the paths to avoid modifying `rpath`
+    paths = collect(String, rpaths(rpath))
     for idx in 1:length(paths)
         # Substitute the path of the containing handle for `$ORIGIN` and
         # `@loader_path`.  Do the same for `@executable_path` even though
