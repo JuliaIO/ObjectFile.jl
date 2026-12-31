@@ -531,6 +531,12 @@ end
             @test endswith(repr(only(sym for sym in syms if symbol_name(sym) == name)), "Locality: $(locality)")
         end
     end
+
+    @testset "COFF" begin
+        @test bindings("./symbols/coff.obj", "global_fn") == [global_sym]
+        @test bindings("./symbols/coff.obj", "local_fn") == [local_sym]
+        @test bindings("./symbols/coff.obj", "weak_fn") == [weak_sym]
+    end
 end
 
 # Position-independent executables are `ET_DYN`, like shared libraries, and are
