@@ -36,6 +36,16 @@ archive darwin libfoo_darwin.a
 SYM64_THRESHOLD=0 archive darwin libfoo_darwin64.a
 archive bsd libfoo_bsd_nosymtab.a rcSD
 
+# A universal static library: an archive per architecture, in a fat Mach-O file
+# (made with `llvm-lipo`)
+cp libfoo_darwin.a "${tmp}/libfoo_x86_64.a"
+compile arm64-apple-macos
+archive darwin libfoo_arm64.a
+mv libfoo_arm64.a "${tmp}/libfoo_arm64.a"
+llvm-lipo -create "${tmp}/libfoo_x86_64.a" "${tmp}/libfoo_arm64.a" -output libfoo_universal.a
+# (slices may also mix archives with Mach-O files, here an object file)
+llvm-lipo -create "${tmp}/libfoo_x86_64.a" "${tmp}/foo.o" -output foo_mixed
+
 # (`-mno-incremental-linker-compatible` keeps timestamps out of COFF objects)
 compile x86_64-pc-windows-msvc -mno-incremental-linker-compatible
 (cd "${tmp}" && llvm-lib /out:foo.lib foo.o bar_with_a_long_name.o)
@@ -56,3 +66,9 @@ for target in x86_64-linux-gnu x86_64-apple-macos; do
         *apple*) archive darwin libfoo_bitcode_darwin.a ;;
     esac
 done
+
+# A fat file of bitcode
+for arch in x86_64 arm64; do
+    clang --target="${arch}-apple-macos" -O2 -flto -c -o "${tmp}/foo_${arch}.o" "${tmp}/foo.c"
+done
+llvm-lipo -create "${tmp}/foo_x86_64.o" "${tmp}/foo_arm64.o" -output foo_bitcode_universal.o

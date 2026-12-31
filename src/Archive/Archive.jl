@@ -114,9 +114,10 @@ function malformed(raw::RawMember, msg)
     throw(ArgumentError("Malformed archive member at offset $(raw.header_offset): $(msg)"))
 end
 
-function read_raw_members(io::IO, start::Integer, thin::Bool)
+# Read the headers of the members stored between `start` and `stop`
+function read_raw_members(io::IO, start::Integer, stop::Integer, thin::Bool)
     raw = RawMember[]
-    while !eof(io)
+    while position(io) < stop
         header_offset = position(io) - start
         header = unpack(io, ArchiveMemberHeader)
         if collect(header.fmag) != AR_FMAG
@@ -233,13 +234,21 @@ end
 
 function readmeta(io::IO, ::Type{ArchiveHandle})
     start = position(io)
+    seekend(io)
+    stop = position(io)
+    return read_archive(io, start, stop)
+end
+
+# Read the archive stored between `start` and `stop` of `io`
+function read_archive(io::IO, start::Integer, stop::Integer)
+    seek(io, start)
     magic = read(io, length(AR_MAGIC))
     thin = magic == AR_THIN_MAGIC
     if magic != AR_MAGIC && !thin
         throw(MagicMismatch("Magic Number $(repr(String(magic))) does not match expected archive magic number $(repr(String(AR_MAGIC)))"))
     end
 
-    raw = read_raw_members(io, start, thin)
+    raw = read_raw_members(io, start, stop, thin)
     kind, num_symtabs = detect_kind(io, start, raw)
     if thin && !is_gnu(kind)
         throw(ArgumentError("Malformed archive: thin archives must be of the GNU kind, not $(kind)"))
