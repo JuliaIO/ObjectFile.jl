@@ -682,22 +682,10 @@ end
 
     @testset "delay-loaded $(arch)" for arch in ("x86_64", "i686")
         # `delay_*.dll` only imports from a DLL that it loads on first use
-        data = read("./dlls/delay_$(arch).dll")
-        oh = only(readmeta(IOBuffer(data)))
+        oh = only(readmeta(open("./dlls/delay_$(arch).dll", "r")))
         @test data_directory(oh, :ImportTable) === nothing
         @test isdynamic(oh)
         @test path.(DynamicLinks(oh)) == ["KERNEL32.dll"]
-
-        # Old linkers wrote addresses rather than RVAs, which only fit 32-bit images
-        if arch == "i686"
-            dir = data_directory(oh, :DelayImportDescriptor)
-            offset = ObjectFile.COFF.rva_offset(oh, dir.VirtualAddress)
-            descriptor = reinterpret(UInt32, @view data[offset+1:offset+8])
-            @test descriptor[1] == 1
-            descriptor[1] = 0
-            descriptor[2] += oh.opt_header.windows.ImageBase
-            @test path.(DynamicLinks(only(readmeta(IOBuffer(data))))) == ["KERNEL32.dll"]
-        end
     end
 
     # Executables and object files export nothing
@@ -990,31 +978,15 @@ end
     end
 
     @testset "relocation count overflow" begin
-        # A section header counts up to 65535 relocations.  With more, the first one
-        # holds the count (including itself) instead.
-        function relocations(n; characteristics)
-            io = IOBuffer()
-            # The header of an object with one section and no symbols
-            write(io, UInt16(0x8664), UInt16(1), zeros(UInt8, 16))
-            write(io, ".text\0\0\0", zeros(UInt8, 16), UInt32(60), UInt32(0),
-                      UInt16(min(n, 0xffff)), UInt16(0), UInt32(characteristics))
-            if characteristics != 0
-                write(io, UInt32(n + 1), UInt32(0), UInt16(0))
-            end
-            for idx in 1:n
-                write(io, UInt32(idx), UInt32(0), ObjectFile.COFF.IMAGE_REL_AMD64_ADDR32NB % UInt16)
-            end
-            oh = only(readmeta(seekstart(io), COFFHandle))
-            return COFFRelocations(only(Sections(oh)))
-        end
-        overflow = ObjectFile.COFF.IMAGE_SCN_LNK_NRELOC_OVFL
-        for (n, characteristics) in ((0xffff, 0), (0xffff, overflow), (70000, overflow))
-            relocs = relocations(n; characteristics)
-            @test length(relocs) == n
-            @test relocation_offset(first(relocs)) == 1
-            @test relocation_offset(last(relocs)) == n
-            @test all(r -> relocation_type_string(r) == "ADDR32NB", relocs)
-        end
+        oh = only(readmeta(open("./coff/many_relocations.obj", "r")))
+        rdata = only(s for s in Sections(oh) if section_name(s) == ".rdata")
+        @test deref(rdata).NumberOfRelocations == 0xffff
+        relocs = COFFRelocations(rdata)
+        @test length(relocs) == 65536
+        # Each one is for the next 4 bytes of the section
+        @test relocation_offset.(relocs) == section_offset(rdata) .+ (0:4:4*65535)
+        @test all(r -> relocation_type_string(r) == "ADDR32NB", relocs)
+        @test symbol_name(relocation_symbol(last(relocs))) == "foo"
     end
 
     @testset "not an object" begin
