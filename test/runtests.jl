@@ -537,6 +537,15 @@ end
         @test bindings("./symbols/coff.obj", "local_fn") == [local_sym]
         @test bindings("./symbols/coff.obj", "weak_fn") == [weak_sym]
     end
+
+    @testset "MachO" begin
+        @test bindings("./symbols/macho.o", "_global_fn") == [global_sym]
+        @test bindings("./symbols/macho.o", "_local_fn") == [local_sym]
+        # Weak definitions are external too
+        @test bindings("./symbols/macho.o", "_weak_fn") == [(true, false, true)]
+        # Debugging entries can share the name of a symbol, but are neither local nor global
+        @test bindings("./mac64/fooifier", "_main") == [(false, false, false), global_sym]
+    end
 end
 
 # Position-independent executables are `ET_DYN`, like shared libraries, and are
