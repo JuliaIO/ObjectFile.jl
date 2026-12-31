@@ -775,16 +775,37 @@ end
             return readmeta(seekstart(io), COFFImportObject)
         end
 
-        # The type is in the low 2 bits of the flags, then the name type
-        obj = import_object("baz", "foo.dll"; flags = 0x1 | (0x0 << 2))
-        @test (obj.symbol, obj.dll) == ("baz", "foo.dll")
-        @test import_type(obj) == ObjectFile.COFF.IMPORT_OBJECT_DATA
-        @test import_name_type(obj) == ObjectFile.COFF.IMPORT_OBJECT_ORDINAL
-        @test header(obj).OrdinalOrHint == 7
-        # (with `IMPORT_OBJECT_NAME_EXPORTAS`, a third name follows the DLL's)
-        obj = import_object("baz", "foo.dll", "qux"; flags = 0x4 << 2)
-        @test (obj.symbol, obj.dll) == ("baz", "foo.dll")
-        @test import_name_type(obj) == ObjectFile.COFF.IMPORT_OBJECT_NAME_EXPORTAS
+        # The symbol, name type, name and type of each import object in a library
+        function import_objects(file)
+            ah = readmeta(open(joinpath("./archives", file), "r"), ArchiveHandle)
+            objs = COFFImportObject[]
+            for member in ah
+                ObjectFile.Archive.seek_member(ah, member)
+                pos = position(ah.io)
+                found = ObjectFile.COFF.isimportobject(ah.io)
+                # Checking for an import object does not move the stream
+                @test position(ah.io) == pos
+                if found
+                    push!(objs, readmeta(ah, member, COFFImportObject))
+                end
+            end
+            @test all(obj.dll == "foo.dll" for obj in objs)
+            return [(obj.symbol, COFF.IMPORT_OBJECT_NAME_TYPE[import_name_type(obj)], import_name(obj), import_type_string(obj)) for obj in objs]
+        end
+        @test import_objects("libfoo_llvm_x86_64.dll.a") == [
+            ("foo", "NAME", "foo", "CODE"),
+            ("bar", "NAME", "bar", "DATA"),
+            ("baz", "ORDINAL", nothing, "CODE"),
+            ("qux", "NAME", "qux", "CODE"),
+        ]
+        @test import_objects("libfoo_llvm_i686.dll.a") == [
+            ("_foo", "NAME_NO_PREFIX", "foo", "CODE"),
+            ("_bar", "NAME_NO_PREFIX", "bar", "DATA"),
+            ("_baz", "ORDINAL", nothing, "CODE"),
+            ("_qux@8", "NAME_UNDECORATE", "qux", "CODE"),
+        ]
+        # ARM64EC functions have a decorated symbol, and are exported without it
+        @test import_objects("libfoo_llvm_arm64ec.dll.a") == [("#foo", "NAME_EXPORTAS", "foo", "CODE")]
 
         # Objects with the same signature but a later version (`/bigobj` and LTCG
         # objects) are not import objects, nor is anything else
@@ -792,6 +813,69 @@ end
         @test_throws MagicMismatch import_object("baz", "foo.dll"; sig2 = 0)
         @test_throws MagicMismatch readmeta(open("./win64/libfoo.dll", "r"), COFFImportObject)
         @test_throws ArgumentError import_object("baz")
+
+        # Invalid types, and a missing name for `IMPORT_OBJECT_NAME_EXPORTAS`
+        @test import_type_string(import_object("baz", "foo.dll"; flags = 0x3)) == "Unknown Import Type (0x3)"
+        @test_throws ArgumentError import_name(import_object("baz", "foo.dll"; flags = 0x5 << 2))
+        @test_throws ArgumentError import_object("baz", "foo.dll"; flags = 0x4 << 2)
+
+        # Other files are not import objects, however short
+        @test !ObjectFile.COFF.isimportobject(IOBuffer(b"\0\0"))
+        @test !ObjectFile.COFF.isimportobject(open("./win64/libfoo.dll", "r"))
+    end
+
+    @testset "import library $(file)" for (file, dll, imps) in (
+            # LLVM (like MSVC) uses short import objects, GNU `dlltool` and `ld`
+            # regular objects.  On i686, `-k` (`--kill-at`) imports `qux@8` as `qux`.
+            ("libfoo_llvm_x86_64.dll.a", "foo.dll", [
+                ("bar", "bar", :DATA), ("baz", 7, :CODE), ("foo", "foo", :CODE), ("qux", "qux", :CODE)]),
+            ("libfoo_llvm_aarch64.dll.a", "foo.dll", [
+                ("bar", "bar", :DATA), ("baz", 7, :CODE), ("foo", "foo", :CODE), ("qux", "qux", :CODE)]),
+            ("libfoo_llvm_i686.dll.a", "foo.dll", [
+                ("_bar", "bar", :DATA), ("_baz", 7, :CODE), ("_foo", "foo", :CODE), ("_qux@8", "qux", :CODE)]),
+            ("libfoo_gnu_x86_64.dll.a", "foo.dll", [
+                ("bar", "bar", :DATA), ("baz", 7, :CODE), ("foo", "foo", :CODE), ("qux", "qux", :CODE)]),
+            ("libfoo_gnu_i686.dll.a", "foo.dll", [
+                ("_bar", "bar", :DATA), ("_baz", 7, :CODE), ("_foo", "foo", :CODE), ("_qux@8", "qux", :CODE)]),
+            ("libfoo.dll.a", "foo.dll", [("bar", "bar", :CODE), ("foo", "foo", :CODE)]),
+            # `also_foo` is an alias, which imports `foo` too
+            ("libfoo_alias_llvm_x86_64.dll.a", "foo.dll", [("also_foo", "foo", :CODE), ("foo", "foo", :CODE)]),
+            ("libfoo_alias_llvm_i686.dll.a", "foo.dll", [("_also_foo", "foo", :CODE), ("_foo", "foo", :CODE)]),
+            # GNU libraries for delay-loading describe their DLL differently
+            ("libfoo_delay_gnu_x86_64.dll.a", "foo.dll", [
+                ("bar", "bar", :DATA), ("baz", 7, :CODE), ("foo", "foo", :CODE)]),
+            ("libfoo_delay_gnu_i686.dll.a", "foo.dll", [
+                ("_bar", "bar", :DATA), ("_baz", 7, :CODE), ("_foo", "foo", :CODE)]),
+        )
+        ah = readmeta(open(joinpath("./archives", file), "r"), ArchiveHandle)
+        @test isimportlibrary(ah)
+        @test import_dlls(ah) == [dll]
+        found = sort(COFFImports(ah); by = imp -> imp.symbol)
+        @test all(imp.dll == dll for imp in found)
+        machine = occursin("i686", file) ? ObjectFile.COFF.IMAGE_FILE_MACHINE_I386 :
+                  occursin("aarch64", file) ? ObjectFile.COFF.IMAGE_FILE_MACHINE_ARM64 :
+                  ObjectFile.COFF.IMAGE_FILE_MACHINE_AMD64
+        @test all(imp.machine == machine for imp in found)
+        # (an import by ordinal has no name, but its ordinal instead of a hint)
+        @test [(imp.symbol, something(imp.name, Int(imp.ordinal_or_hint)), Symbol(import_type_string(imp)))
+               for imp in found] == imps
+        for imp in found
+            by = imp.name === nothing ? "@7" : imp.name
+            @test repr(imp) == "COFF import ($(import_type_string(imp))): $(imp.symbol) from $(dll) as $(by)"
+        end
+    end
+
+    @testset "not an import library" begin
+        for file in ("foo.lib", "libfoo_gnu.a", "libfoo_darwin.a", "libfoo_thin.a", "libfoo_bitcode.a")
+            ah = readmeta(open(joinpath("./archives", file), "r"), ArchiveHandle)
+            @test !isimportlibrary(ah)
+            @test isempty(COFFImports(ah))
+            @test isempty(import_dlls(ah))
+        end
+        # LLVM's import libraries hold short import objects, and objects for the DLL
+        ah = readmeta(open("./archives/libfoo.dll.a", "r"), ArchiveHandle)
+        @test count(member -> ObjectFile.COFF.isimportobject(ah, member), ah) == 2
+        @test !any(member -> ObjectFile.COFF.isimportobject(ah, member), readmeta(open("./archives/foo.lib", "r"), ArchiveHandle))
     end
 
     @testset "bitcode" begin

@@ -12,6 +12,10 @@ include("Abstract/Abstract.jl")
 # LLVM bitcode, which is not an object file, but often stands in for one
 include("Bitcode.jl")
 
+# Include static archives (`ar`), which hold object files of the formats below
+include("Archive/Archive.jl")
+@reexport using .Archive
+
 # Include ELF format
 include("ELF/ELF.jl")
 @reexport using .ELF
@@ -23,10 +27,6 @@ include("MachO/MachO.jl")
 # Include COFF format
 include("COFF/COFF.jl")
 @reexport using .COFF
-
-# Include static archives (`ar`), which hold object files of the above formats
-include("Archive/Archive.jl")
-@reexport using .Archive
 
 function __init__()
     global ObjTypes
