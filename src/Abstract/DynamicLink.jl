@@ -57,10 +57,19 @@ implement marked in emphasis:
   - *DynamicLinks()*
   - *handle()*
   - *path()*
+  - isweak()
 """
 abstract type DynamicLink{H <: ObjectHandle} end
 
 @mustimplement path(dl::DynamicLink)
+
+"""
+    isweak(dl::DynamicLink)
+
+Return `true` if the library that `dl` refers to is allowed to be missing when the
+object is loaded.  Only Mach-O files have such links (e.g. from `-weak_library`).
+"""
+isweak(dl::DynamicLink) = false
 
 
 """

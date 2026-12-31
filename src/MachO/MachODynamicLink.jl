@@ -36,6 +36,7 @@ end
 DynamicLinks(dl::MachODynamicLink) = dl.dls
 handle(dl::MachODynamicLink) = handle(DynamicLinks(dl))
 path(dl::MachODynamicLink) = dylib_name(deref(dl.cmd_ref))
+isweak(dl::MachODynamicLink) = (header(dl.cmd_ref).cmd & ~LC_REQ_DYLD) == LC_LOAD_WEAK_DYLIB
 
 
 struct MachORPath{H <: MachOHandle} <: RPath{H}
