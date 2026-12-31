@@ -4,7 +4,7 @@ using ObjectFile, StructIO
 import ObjectFile: readmeta, path, isbitcode
 import Base: show, read, getindex, iterate, length, keys, firstindex, lastindex, eltype
 
-export ArchiveHandle, ArchiveMember, ArchiveMemberHeader, archive_kind, isthin
+export ArchiveHandle, ArchiveMember, ArchiveMemberHeader, archive_kind, isthin, archive_symbols
 
 # Each archive starts with one of these, followed by a sequence of members
 const AR_MAGIC = b"!<arch>\n"
@@ -93,6 +93,12 @@ struct ArchiveHandle{T<:IO}
 
     # Members, in archive order, excluding symbol and name tables
     members::Vector{ArchiveMember}
+
+    # Where each member's header starts, which is how symbol tables refer to it
+    header_offsets::Vector{Int64}
+
+    # The location of the contents of each symbol table, see `archive_symbols()`
+    symtabs::Vector{UnitRange{Int64}}
 
     # The path of the file this was created with, if it exists
     path::String
@@ -248,6 +254,10 @@ function readmeta(io::IO, ::Type{ArchiveHandle})
     # Skip over the members that index the archive, which come first: the symbol
     # table(s), then (for GNU and COFF) an optional long name table, then (for
     # COFF) an optional ARM64EC symbol table.
+    symtabs = map(raw[1:num_symtabs]) do r
+        name_size = last(member_name(io, start, r, kind, nothing))
+        r.data_offset + name_size : r.data_offset + r.size - 1
+    end
     idx = 1 + num_symtabs
     long_names = nothing
     if !is_bsd(kind) && idx <= length(raw) && name_field(raw[idx]) == GNU_NAMETAB
@@ -256,6 +266,7 @@ function readmeta(io::IO, ::Type{ArchiveHandle})
         idx += 1
     end
     if kind == :coff && idx <= length(raw) && name_field(raw[idx]) == COFF_EC_SYMTAB
+        push!(symtabs, raw[idx].data_offset : raw[idx].data_offset + raw[idx].size - 1)
         idx += 1
     end
 
@@ -276,7 +287,8 @@ function readmeta(io::IO, ::Type{ArchiveHandle})
         ))
     end
 
-    return ArchiveHandle(io, Int64(start), kind, thin, members, path(io))
+    header_offsets = [r.header_offset for r in raw[idx:end]]
+    return ArchiveHandle(io, Int64(start), kind, thin, members, header_offsets, symtabs, path(io))
 end
 
 """
@@ -367,6 +379,106 @@ than an object file.
 function isbitcode(ah::ArchiveHandle, member::ArchiveMember)
     seek_member(ah, member)
     return isbitcode(ah.io)
+end
+
+"""
+    archive_symbols(ah::ArchiveHandle)
+
+Read the symbol table of the archive `ah` (as written by `ar s` or `ranlib`), which
+linkers use to find the member that defines a symbol.  Returns an array of
+`symbol => member` pairs, or `nothing` if `ah` has no symbol table.  A symbol is
+listed once per member that defines it.
+"""
+function archive_symbols(ah::ArchiveHandle)
+    if isempty(ah.symtabs)
+        return nothing
+    end
+    tables = map(ah.symtabs) do range
+        seek(ah.io, ah.start + first(range))
+        IOBuffer(read(ah.io, length(range)))
+    end
+
+    symbols = try
+        if archive_kind(ah) == :coff
+            read_coff_symtabs(tables)
+        elseif is_bsd(archive_kind(ah))
+            read_bsd_symtab(only(tables), archive_kind(ah) == :bsd64 ? UInt64 : UInt32)
+        else
+            read_gnu_symtab(only(tables), archive_kind(ah) == :gnu64 ? UInt64 : UInt32)
+        end
+    catch e
+        isa(e, EOFError) || rethrow()
+        throw(ArgumentError("Malformed archive symbol table: unexpected end of table"))
+    end
+
+    member_by_offset = Dict(zip(ah.header_offsets, ah.members))
+    return map(symbols) do (name, offset)
+        member = get(member_by_offset, offset, nothing)
+        if member === nothing
+            throw(ArgumentError("Malformed archive symbol table: $(repr(name)) refers to offset $(offset), which is not a member"))
+        end
+        name => member
+    end
+end
+
+# Each of these returns a list of symbols, with the offset of their member's header
+
+# Read `n` integers, checking that they fit first as `n` comes from the file
+function read_table(io::IO, ::Type{T}, n::Integer) where {T}
+    if n > bytesavailable(io) ÷ sizeof(T)
+        throw(EOFError())
+    end
+    return read!(io, Vector{T}(undef, n))
+end
+
+function read_symtab_name(io::IO)
+    eof(io) && throw(EOFError())
+    return readuntil(io, '\0')
+end
+
+# GNU: the number of symbols, the offset of each one's member, then their names, with
+# integers of type `T` in big-endian
+function read_gnu_symtab(io::IO, ::Type{T}) where {T}
+    offsets = ntoh.(read_table(io, T, ntoh(read(io, T))))
+    return [(read_symtab_name(io), offset) for offset in offsets]
+end
+
+# COFF: the first table is as GNU's, but limited to 32 bits, and the second lists the
+# offset of each member, then the number of symbols, the (1-based) index of each one's
+# member, and their names.  The third (for ARM64EC symbols) is like the second, but
+# without a list of members of its own.  Integers are in little-endian.
+function read_coff_symtabs(tables)
+    offsets = ltoh.(read_table(tables[2], UInt32, ltoh(read(tables[2], UInt32))))
+    symbols = Tuple{String,UInt32}[]
+    for io in tables[2:end]
+        for idx in ltoh.(read_table(io, UInt16, ltoh(read(io, UInt32))))
+            name = read_symtab_name(io)
+            if !(1 <= idx <= length(offsets))
+                throw(ArgumentError("Malformed archive symbol table: $(repr(name)) refers to member $(idx) of $(length(offsets))"))
+            end
+            push!(symbols, (name, offsets[idx]))
+        end
+    end
+    return symbols
+end
+
+# BSD: the size of a list of entries (`struct ranlib`), which hold the offset of the
+# symbol's name and of its member, then the size of the names, and the names.  Integers
+# are of type `T`, in the byte order of the machine that the archive is for.
+function read_bsd_symtab(io::IO, ::Type{T}) where {T}
+    size = read(io, T)
+    fits(size) = size % (2 * sizeof(T)) == 0 && size <= bytesavailable(io)
+    order = fits(ltoh(size)) ? ltoh : ntoh
+    entries = order.(read_table(io, T, order(size) ÷ sizeof(T)))
+    names = read_table(io, UInt8, order(read(io, T)))
+    return map(1:2:length(entries)-1) do idx
+        name_offset, member_offset = entries[idx], entries[idx+1]
+        stop = name_offset < length(names) ? findnext(==(0x00), names, Int(name_offset) + 1) : nothing
+        if stop === nothing
+            throw(ArgumentError("Malformed archive symbol table: name at offset $(name_offset) is not within the names"))
+        end
+        (String(names[name_offset+1:stop-1]), member_offset)
+    end
 end
 
 function show(io::IO, ah::ArchiveHandle)

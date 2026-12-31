@@ -41,6 +41,14 @@ compile x86_64-pc-windows-msvc -mno-incremental-linker-compatible
 (cd "${tmp}" && llvm-lib /out:foo.lib foo.o bar_with_a_long_name.o)
 mv "${tmp}/foo.lib" foo.lib
 
+# A library of an ARM64 and an ARM64EC object, whose symbols are indexed separately
+echo 'int foo(int x) { return x + 1; }' |
+    clang --target=aarch64-pc-windows-msvc -mno-incremental-linker-compatible -O2 -c -x c -o "${tmp}/foo.o" -
+echo 'int bar(int x) { return x * 2; }' |
+    clang --target=arm64ec-pc-windows-msvc -mno-incremental-linker-compatible -O2 -c -x c -o "${tmp}/bar.o" -
+(cd "${tmp}" && llvm-lib /machine:arm64ec /out:foo_arm64ec.lib foo.o bar.o)
+mv "${tmp}/foo_arm64ec.lib" foo_arm64ec.lib
+
 # An import library: an archive too, but of short import objects
 printf 'LIBRARY foo.dll\nEXPORTS\nfoo\nbar\n' > "${tmp}/foo.def"
 rm -f libfoo.dll.a

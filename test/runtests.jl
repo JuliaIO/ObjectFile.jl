@@ -866,6 +866,57 @@ end
         @test_throws EOFError readmeta(IOBuffer(b"!<arch>\nfoo.o/"), ArchiveHandle)
     end
 
+    @testset "symbol table" begin
+        symbols(ah) = [name => member.name for (name, member) in archive_symbols(ah)]
+        archive(data) = readmeta(IOBuffer(data), ArchiveHandle)
+        for (file, prefix) in (
+                ("libfoo_gnu.a", ""), ("libfoo_gnu64.a", ""), ("libfoo_thin.a", ""), ("foo.lib", ""),
+                ("libfoo_darwin.a", "_"), ("libfoo_darwin64.a", "_"),
+                # Bitcode members have their symbols listed too
+                ("libfoo_bitcode.a", ""), ("libfoo_bitcode_darwin.a", "_"),
+            )
+            ah = readmeta(open(joinpath("./archives", file), "r"), ArchiveHandle)
+            @test sort(symbols(ah)) == ["$(prefix)bar" => "bar_with_a_long_name.o", "$(prefix)foo" => "foo.o"]
+            @test all(member in ah.members for (_, member) in archive_symbols(ah))
+        end
+
+        # The members of an import library share a name, but are told apart
+        ah = readmeta(open("./archives/libfoo.dll.a", "r"), ArchiveHandle)
+        syms = Dict(archive_symbols(ah))
+        @test syms["foo"] === syms["__imp_foo"]
+        @test readmeta(ah, syms["foo"], COFFImportObject).symbol == "foo"
+        @test readmeta(ah, syms["bar"], COFFImportObject).symbol == "bar"
+
+        # ARM64EC symbols are in a table of their own
+        ah = readmeta(open("./archives/foo_arm64ec.lib", "r"), ArchiveHandle)
+        @test length(ah.symtabs) == 3
+        @test symbols(ah) == ["foo" => "foo.o", "#bar" => "bar.o", raw"$ientry_thunk$cdecl$i8$i8" => "bar.o"]
+
+        for file in ("libfoo_gnu_nosymtab.a", "libfoo_bsd_nosymtab.a")
+            @test archive_symbols(readmeta(open(joinpath("./archives", file), "r"), ArchiveHandle)) === nothing
+        end
+        @test archive_symbols(archive(b"!<arch>\n")) === nothing
+
+        # BSD symbol tables are in the byte order of their target, e.g. PowerPC
+        data = read("./archives/libfoo_darwin.a")
+        expected = symbols(archive(data))
+        table = first(only(archive(data).symtabs))
+        words = reinterpret(UInt32, @view data[table+1:table+24])
+        words .= bswap.(words)
+        @test symbols(archive(data)) == expected
+
+        # Tables that are cut short, or that refer to something other than a member
+        for file in ("libfoo_gnu.a", "libfoo_gnu64.a", "libfoo_darwin.a", "libfoo_darwin64.a", "foo.lib")
+            data = read(joinpath("./archives", file))
+            range = last(archive(data).symtabs)
+            data[range .+ 1] .= 0xff
+            @test_throws ArgumentError archive_symbols(archive(data))
+        end
+        data = read("./archives/libfoo_gnu.a")
+        data[first(only(archive(data).symtabs))+8] += 0x02
+        @test_throws ArgumentError archive_symbols(archive(data))
+    end
+
     @testset "archive within a fat file" begin
         # A universal archive holds one archive per architecture; open a slice
         # by seeking to it.
@@ -881,6 +932,7 @@ end
                 seek(io, only(fh.header.archs).offset)
                 ah = readmeta(io, ArchiveHandle)
                 @test [m.name for m in ah] == member_names
+                @test [name => m.name for (name, m) in archive_symbols(ah)] == (["_foo", "_bar"] .=> member_names)
                 @test only(readmeta(ah, first(ah))) isa MachOHandle
             end
         end
