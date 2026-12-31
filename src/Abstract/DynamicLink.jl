@@ -131,6 +131,7 @@ function canonical_rpaths(rpath::RPath)
         # that's technically incorrect, because we don't have a good way to
         # track the web of dependencies right now.
         paths[idx] = replace(paths[idx], "\$ORIGIN" => origin)
+        paths[idx] = replace(paths[idx], "\${ORIGIN}" => origin)
         paths[idx] = replace(paths[idx], "@loader_path" => origin)
         paths[idx] = replace(paths[idx], "@executable_path" => origin)
         paths[idx] = abspath(paths[idx])

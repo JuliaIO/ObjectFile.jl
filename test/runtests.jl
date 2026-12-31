@@ -558,7 +558,7 @@ end
 
     rpath = RPath(only(readmeta(open("./elfrpath/runpath.so", "r"))))
     canonical = canonical_rpaths(rpath)
-    @test first(canonical) == abspath("./elfrpath/a")
+    @test canonical == [abspath("./elfrpath/a"), abspath("./elfrpath/b")]
     # This does not modify the RPath itself
     @test rpaths(rpath) == ["\$ORIGIN/a", "\${ORIGIN}/b"]
     @test canonical_rpaths(rpath) == canonical
