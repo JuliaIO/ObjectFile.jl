@@ -116,9 +116,12 @@ function RPath(oh::ELFHandle)
     sections = Sections(oh)
     dyn_section = findfirst(sections, ".dynamic")
 
-    # Get all dyn entries that are DT_RUNPATH or DT_RPATH
-    des = ELFDynEntries(oh, [DT_RPATH, DT_RUNPATH])
-    
+    # The dynamic loader ignores DT_RPATH when DT_RUNPATH is present
+    des = ELFDynEntries(oh, [DT_RUNPATH])
+    if isempty(des)
+        des = ELFDynEntries(oh, [DT_RPATH])
+    end
+
     # Lookup each and every one of those strings, split them out into paths
     colon_paths = String[strtab_lookup(d) for d in des]
     paths = AbstractString[]
