@@ -27,8 +27,11 @@ end
     MachOLoadDylibCmd
 
 The Load Command that gives information about a dylib that must be loaded for
-this Mach-O file to link properly.  The API for this laod command is given as
-follows:
+this Mach-O file to link properly.  This covers each of the commands that load a
+dylib: `LC_LOAD_DYLIB`, and its variants for dylibs that may be missing
+(`LC_LOAD_WEAK_DYLIB`), that are re-exported (`LC_REEXPORT_DYLIB`), that are loaded
+on first use (`LC_LAZY_LOAD_DYLIB`), or that depend on this file in turn
+(`LC_LOAD_UPWARD_DYLIB`).  The API for this load command is given as follows:
 
 ### Creation:
   - MachOLoadCmd()

@@ -185,6 +185,10 @@ function load_cmd_type(header::MachOLoadCmdHeader{H}) where {H <: MachOHandle}
         LC_SEGMENT => MachOSegment32Cmd{H},
         LC_SEGMENT_64 => MachOSegment64Cmd{H},
         LC_LOAD_DYLIB => MachOLoadDylibCmd{H},
+        LC_LOAD_WEAK_DYLIB => MachOLoadDylibCmd{H},
+        LC_REEXPORT_DYLIB => MachOLoadDylibCmd{H},
+        LC_LAZY_LOAD_DYLIB => MachOLoadDylibCmd{H},
+        LC_LOAD_UPWARD_DYLIB => MachOLoadDylibCmd{H},
         LC_ID_DYLIB => MachOIdDylibCmd{H},
         LC_RPATH => MachORPathCmd{H},
         LC_SYMTAB => MachOSymtabCmd{H},
@@ -202,8 +206,10 @@ end
 function load_cmd_type_string(header::MachOLoadCmdHeader{H}) where {H <: MachOHandle}
     global LCTYPES
 
-    if haskey(LCTYPES, header.cmd)
-        return LCTYPES[header.cmd]
+    # (`LCTYPES` leaves out the LC_REQ_DYLD flag)
+    cmd = header.cmd & ~LC_REQ_DYLD
+    if haskey(LCTYPES, cmd)
+        return LCTYPES[cmd]
     end
     return string("Unknown Type (0x", string(header.cmd, base=16), ")")
 end
