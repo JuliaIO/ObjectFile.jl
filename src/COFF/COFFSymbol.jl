@@ -101,7 +101,7 @@ function isundef(sym::COFFSymtabEntry)
      sym.SectionNumber == IMAGE_SYM_CLASS_NULL)
 end
 isglobal(sym::COFFSymtabEntry) = isundef(sym) || sym.StorageClass == IMAGE_SYM_CLASS_EXTERNAL
-islocal(sym::COFFSymtabEntry) = !isglobal(sym)
+islocal(sym::COFFSymtabEntry) = !isglobal(sym) && !isweak(sym)
 isweak(sym::COFFSymtabEntry) = sym.StorageClass == IMAGE_SYM_CLASS_WEAK_EXTERNAL
 
 

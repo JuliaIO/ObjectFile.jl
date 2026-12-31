@@ -16,3 +16,12 @@ for arch in x86_64 i686 aarch64 thumbv7; do
               -c -o "${src}_${arch}.obj" "${tmp}/${src}.c"
     done
 done
+
+# An object with more relocations than a section header can count (65535)
+clang --target=x86_64-pc-windows-msvc -mno-incremental-linker-compatible \
+      -c -x assembler -o many_relocations.obj - <<'SRC'
+.section .rdata,"dr"
+.rept 65536
+.rva foo
+.endr
+SRC

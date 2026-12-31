@@ -317,6 +317,8 @@ const STB_LOOS    = 10
 const STB_HIOS    = 12
 const STB_LOPROC  = 13
 const STB_HIPROC  = 15
+# GNU extension, from the OS-specific range (`STB_LOOS` to `STB_HIOS`)
+const STB_GNU_UNIQUE = 10
  
 # Symbol Types
 const STT_NOTYPE  = 0

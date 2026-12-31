@@ -300,7 +300,7 @@ function show(io::IO, sym::Union{SymtabEntry{H},SymbolRef{H}}) where {H <: Objec
         println(io, "      Value: $(symbol_value(sym))")
         println(io, "    Defined: $(isundef(sym) ? "No" : "Yes")")
         println(io, "     Strong: $(isweak(sym) ? "No" : "Yes")")
-        print(io,   "   Locality: $(isglobal(sym) ? "Global" : "Local")")
+        print(io,   "   Locality: $(isglobal(sym) || (isweak(sym) && !islocal(sym)) ? "Global" : "Local")")
     else
         print(io, " \"$(symbol_name(sym))\"")
     end

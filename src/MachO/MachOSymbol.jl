@@ -27,11 +27,14 @@ symbol_value(sym::MachOSymtabEntry) = sym.n_value
 symbol_type(sym::MachOSymtabEntry) = sym.n_type
 symbol_description(sym::MachOSymtabEntry) = sym.n_desc
 
+# Whether this is a debugging entry (a "stab") instead of a real symbol
+isstab(sym::MachOSymtabEntry) = (symbol_type(sym) & N_STAB) != 0
+
 function isglobal(sym::MachOSymtabEntry)
     return (symbol_type(sym) & N_EXT) != 0
 end
 function islocal(sym::MachOSymtabEntry)
-    return !isglobal(sym) && (symbol_type(sym) == N_UNDF)
+    return !isglobal(sym) && !isstab(sym)
 end
 function isweak(sym::MachOSymtabEntry)
     return (symbol_description(sym) & (N_WEAK_REF | N_WEAK_DEF)) != 0

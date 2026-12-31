@@ -126,9 +126,9 @@ end
 symbol_name(sym::ELFSymtabEntry) = string("strtab@", sym.st_name)
 symbol_value(sym::ELFSymtabEntry) = sym.st_value
 isundef(sym::ELFSymtabEntry) = (sym.st_shndx == SHN_UNDEF)
-isglobal(sym::ELFSymtabEntry) = (st_bind(sym.st_info) & STB_GLOBAL) != 0
-islocal(sym::ELFSymtabEntry) = !isglobal(sym)
-isweak(sym::ELFSymtabEntry) = (st_bind(sym.st_info) & STB_WEAK) != 0
+isglobal(sym::ELFSymtabEntry) = st_bind(sym.st_info) in (STB_GLOBAL, STB_GNU_UNIQUE)
+islocal(sym::ELFSymtabEntry) = st_bind(sym.st_info) == STB_LOCAL
+isweak(sym::ELFSymtabEntry) = st_bind(sym.st_info) == STB_WEAK
 
 
 """
