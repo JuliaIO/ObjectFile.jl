@@ -35,5 +35,6 @@ include("COFFDynamicLink.jl")
 include("COFFExport.jl")
 include("COFFImportObject.jl")
 include("COFFImportLibrary.jl")
+include("COFFImageImport.jl")
 
 end # module COFF

@@ -662,6 +662,41 @@ end
     @test length(COFFExports(only(readmeta(open("./win32/msobj140.dll", "r"))))) == 32
 end
 
+@testset "image imports" begin
+    imports(oh) = [(imp.dll, something(import_name(imp), Int(imp.ordinal_or_hint))) for imp in COFFImports(oh)]
+
+    oh = only(readmeta(open("./win64/fooifier.exe", "r")))
+    @test ("libfoo.dll", "foo") in imports(oh)
+    @test unique(imp.dll for imp in COFFImports(oh)) == path.(DynamicLinks(oh))
+    imp = only(imp for imp in COFFImports(oh) if imp.dll == "libfoo.dll")
+    @test repr(imp) == "COFF image import: foo from libfoo.dll"
+
+    # What the executable imports is what the DLL exports
+    for dir in ("win32", "win64")
+        exe = only(readmeta(open("./$(dir)/fooifier.exe", "r")))
+        dll = only(readmeta(open("./$(dir)/libfoo.dll", "r")))
+        names = [name for (from, name) in imports(exe) if from == dll_name(dll)]
+        @test !isempty(names)
+        @test names ⊆ [e.name for e in COFFExports(dll)]
+    end
+
+    @testset "$(arch)" for arch in ("x86_64", "i686")
+        oh = only(readmeta(open("./dlls/ordinal_$(arch).dll", "r")))
+        @test sort(imports(oh); by = string) == [("foo.dll", "foo"), ("foo.dll", 7)]
+        imp = only(imp for imp in COFFImports(oh) if import_name(imp) === nothing)
+        @test repr(imp) == "COFF image import: @7 from foo.dll"
+
+        # DLLs that are loaded on first use are covered too
+        oh = only(readmeta(open("./dlls/delay_$(arch).dll", "r")))
+        @test imports(oh) == [("KERNEL32.dll", "GetTickCount")]
+    end
+
+    # Images may import nothing, and object files have no import table
+    for file in ("./dlls/foo_x86_64.dll", "./dlls/foo_lld.dll", "./coff/foo_x86_64.obj")
+        @test isempty(COFFImports(only(readmeta(open(file, "r")))))
+    end
+end
+
 using Mmap
 @testset "Finding dep_libs" begin
     function find_dep_libs(file)

@@ -30,12 +30,20 @@ struct COFFDynamicLinks{H <: COFFHandle} <: DynamicLinks{H}
     links::Vector
 end
 
-# The names of the DLLs that are loaded along with the image `oh`
-function imported_dlls(oh::COFFHandle)
+# What an image imports from a DLL: the name of the DLL, and its import lookup table,
+# at the RVA `lookup_rva`.  `base` is what the addresses in that table are relative to.
+struct COFFImportTable
+    dll::String
+    lookup_rva::UInt32
+    base::UInt32
+end
+
+# The imports from the DLLs that are loaded along with the image `oh`
+function import_tables(oh::COFFHandle)
     # Object files, and images that import nothing, have no import table
     import_table = data_directory(oh, :ImportTable)
     if import_table === nothing
-        return String[]
+        return COFFImportTable[]
     end
 
     # We'll load in all the ImageImportDescriptors we can
@@ -52,34 +60,41 @@ function imported_dlls(oh::COFFHandle)
         end
     end
 
-    # Now, jump around and get all the strings
-    return [rva_string(oh, iid.Name) for iid in iids]
+    # Now, jump around and get all the strings.  (Some old linkers write no lookup
+    # table, only the address table, which has the same contents until it is loaded)
+    return [COFFImportTable(rva_string(oh, iid.Name),
+                            iid.Characteristics == 0 ? iid.FirstThunk : iid.Characteristics, 0)
+            for iid in iids]
 end
 
-# The names of the DLLs that `oh` loads once it first calls into them (`/delayload`)
-function delay_imported_dlls(oh::COFFHandle)
+# The imports from the DLLs that `oh` loads once it first calls into them (`/delayload`)
+function delay_import_tables(oh::COFFHandle)
     delay_import_table = data_directory(oh, :DelayImportDescriptor)
     if delay_import_table === nothing
-        return String[]
+        return COFFImportTable[]
     end
 
-    name_rvas = UInt32[]
+    dids = COFFDelayImportDescriptor[]
     seek(oh, rva_offset(oh, delay_import_table.VirtualAddress))
     while true
         did = unpack(oh, COFFDelayImportDescriptor)
         if did.Name == 0
             break
         end
+        push!(dids, did)
+    end
+
+    return map(dids) do did
         # Descriptors made by old linkers (before VC7) hold addresses, not RVAs
         is_rva = (did.Attributes & 0x1) != 0
-        push!(name_rvas, is_rva ? did.Name : did.Name - oh.opt_header.windows.ImageBase)
+        base = is_rva ? UInt32(0) : UInt32(oh.opt_header.windows.ImageBase)
+        COFFImportTable(rva_string(oh, did.Name - base), did.DelayImportNameTable - base, base)
     end
-    return [rva_string(oh, rva) for rva in name_rvas]
 end
 
 function COFFDynamicLinks(oh::H) where {H <: COFFHandle}
-    dlls = vcat(imported_dlls(oh), delay_imported_dlls(oh))
-    return COFFDynamicLinks(oh, [COFFDynamicLink{H}(dll) for dll in dlls])
+    tables = vcat(import_tables(oh), delay_import_tables(oh))
+    return COFFDynamicLinks(oh, [COFFDynamicLink{H}(table.dll) for table in tables])
 end
 DynamicLinks(oh::COFFHandle) = COFFDynamicLinks(oh)
 
